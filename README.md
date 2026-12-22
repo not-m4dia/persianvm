@@ -27,15 +27,8 @@
 > و اینکه QEMU ممکنه بعضی از سیستم عامل هارو پشتیبانی نکنه
 > این برنامه یکم با لینوکس تداخل داره پس حواستون باشه که از کجا فایل ISO دانلود میکنید و چه مشخصاتی برای ماشین مجازی میزنید
 
-Discord: https://discord.gg/rexed
 
-Custom Git Mirror: https://git.notrexed.dev/notrexed/Leonida
-<br>
-
-## Project status
-
-**Early. The game does not boot yet.** Everything that can be done without the game's executable is in place, so
-work on booting can start as soon as one is available to a developer.
+## وضعیت پروژه
 
 | قابلیت | وضعیت |
 |---|---|
