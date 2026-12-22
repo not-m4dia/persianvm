@@ -154,10 +154,6 @@ fn rtl_line(text: &str) -> String {
         return text.to_owned();
     }
 
-    // Keep the text in logical order while selecting contextual Arabic/Persian
-    // forms. Then run UAX #9 exactly once to create the visual order expected by
-    // egui's left-to-right text painter. Using Direction::Logical is important:
-    // a pre-reversed string followed by BiDi would be reordered a second time.
     let shaped = reshape_arabic(text, ArabicDirection::Logical);
     let bidi = BidiInfo::new(&shaped, Some(Level::rtl()));
     let mut visual = String::with_capacity(shaped.len());
@@ -173,8 +169,6 @@ fn rtl(text: &str) -> String {
         return text.to_owned();
     }
 
-    // Treat each line as an independent paragraph so a newline never causes
-    // the order of multiple lines to be reversed.
     text.split('\n').map(rtl_line).collect::<Vec<_>>().join("\n")
 }
 
@@ -210,8 +204,6 @@ fn save_data(qemu_path: &str, machines: &[VmConfig]) -> Result<(), String> {
     let backup = target.with_extension("json.bak");
     fs::write(&temporary, json).map_err(|e| format!("نوشتن فایل موقت تنظیمات ناموفق بود: {e}"))?;
 
-    // Windows does not replace an existing destination with std::fs::rename.
-    // Keep a backup while swapping the fully-written config into place.
     if backup.exists() {
         let _ = fs::remove_file(&backup);
     }
@@ -528,8 +520,6 @@ impl PersianVmApp {
         cc.egui_ctx.set_style(style);
 
         let mut fonts = egui::FontDefinitions::default();
-        // A valid Vazirmatn TTF is embedded by build.rs. Reject HTML/error pages
-        // accidentally returned by download mirrors instead of registering them.
         let embedded_vazirmatn = include_bytes!(concat!(env!("OUT_DIR"), "/Vazirmatn-Regular.ttf"));
         let mut selected_font: Option<Vec<u8>> = if is_valid_font_data(embedded_vazirmatn) {
             Some(embedded_vazirmatn.to_vec())
@@ -652,7 +642,6 @@ impl PersianVmApp {
                 let (tx, rx) = mpsc::channel();
                 self.qemu_setup_rx = Some(rx);
                 thread::spawn(move || {
-                    // Registry scanning may be slow, so keep it off the UI thread.
                     for _ in 0..600 {
                         thread::sleep(Duration::from_secs(2));
                         if let Some(path) = find_qemu_default() {
@@ -1040,7 +1029,6 @@ impl PersianVmApp {
                             self.status_error = false;
                         }
                         Err(error) => {
-                            // If QMP is unavailable, fall back to terminating the QEMU process.
                             let _ = runtime.child.kill();
                             self.set_error(format!("کنترل امن QEMU در دسترس نبود؛ پردازش متوقف شد. {error}"));
                         }
@@ -1152,9 +1140,6 @@ impl PersianVmApp {
             )
             .show(ctx, |ui| {
                 ui.set_min_height(76.0);
-                // Split the header into two independent columns. This avoids
-                // nested full-width layouts competing for the same horizontal
-                // space (the old layout caused the buttons to cover the logo).
                 ui.columns(2, |columns| {
                     columns[0].with_layout(Layout::left_to_right(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 9.0;
@@ -1580,7 +1565,6 @@ impl PersianVmApp {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.add(egui::Button::new(RichText::new(rtl("ساخت ماشین و دیسک")).strong()).fill(ACCENT)).clicked() {
-                        // The flag is stored in egui temporary memory to avoid borrowing the app in the closure.
                         ui.data_mut(|data| data.insert_temp(egui::Id::new("persianvm_create_requested"), true));
                     }
                     ui.label(RichText::new(rtl("در صورت نبودن دیسک، فایل QCOW2 ساخته می‌شود.")).size(10.0).color(MUTED));
