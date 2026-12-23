@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PersianVM</title>
+  <link rel="icon" href="/icon.png" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body data-theme="light">
+
+  <!-- ════════════════ گیت ورود (قفل QEMU) ════════════════ -->
+  <div id="gate" class="gate hidden">
+    <div class="gate-card">
+      <div class="gate-logo">
+        <img src="/icon.png" alt="PersianVM" />
+        <div class="gate-brand">
+          <h1>PersianVM</h1>
+          <span id="gate-version">v0.2.0</span>
+        </div>
+      </div>
+
+      <!-- حالت لینوکس: نصب دستی + مسیر -->
+      <div id="gate-linux" class="gate-body hidden">
+        <div class="gate-alert">
+          <span class="gate-alert-icon" data-icon="alert"></span>
+          <div>
+            <strong>موتور QEMU هنوز روی سیستم نصب نشده است.</strong>
+            <p>
+              PersianVM خودش QEMU را دانلود نمی‌کند. برای استفاده از برنامه باید اول QEMU را نصب کنی،
+              بعد مسیرش را اینجا وارد کنی. تا وقتی QEMU وجود نداشته باشد، ورود به برنامه ممکن نیست.
+            </p>
+          </div>
+        </div>
+
+        <div class="gate-install">
+          <h3>نصب QEMU روی توزیع تو</h3>
+          <div class="gate-tabs" id="gate-distro-tabs">
+            <button class="gate-tab active" data-distro="debian">Ubuntu / Debian</button>
+            <button class="gate-tab" data-distro="fedora">Fedora / RHEL</button>
+            <button class="gate-tab" data-distro="arch">Arch / Manjaro</button>
+            <button class="gate-tab" data-distro="opensuse">openSUSE</button>
+          </div>
+          <pre class="gate-code ltr" id="gate-install-cmd">sudo apt update
+sudo apt install qemu-system-x86 qemu-utils</pre>
+          <div class="gate-links">
+            <button class="btn btn-ghost btn-sm" id="gate-open-qemu-page">
+              <span data-icon="external"></span> راهنمای رسمی QEMU
+            </button>
+          </div>
+        </div>
+
+        <div class="gate-verify">
+          <label for="gate-path">مسیر نصب QEMU را وارد کن</label>
+          <div class="input-row">
+            <input type="text" id="gate-path" class="input ltr" dir="ltr"
+                   placeholder="مثلاً /usr/bin یا /usr/local/bin" spellcheck="false" />
+            <button class="btn btn-ghost" id="gate-browse">انتخاب</button>
+          </div>
+          <p class="hint">می‌توانی خود فایل qemu-system-x86_64، پوشهٔ bin یا پوشهٔ نصب QEMU را بدهی.</p>
+          <button class="btn btn-primary btn-block" id="gate-verify-btn">
+            <span data-icon="check"></span> بررسی و ورود به برنامه
+          </button>
+          <button class="btn btn-ghost btn-block" id="gate-rescan-btn">
+            <span data-icon="refresh"></span> جست‌وجوی خودکار دوباره
+          </button>
+          <div class="gate-error hidden" id="gate-error"></div>
+        </div>
+      </div>
+
+      <!-- حالت ویندوز: دانلود خودکار نصاب -->
+      <div id="gate-windows" class="gate-body hidden">
+        <div class="gate-alert info">
+          <span class="gate-alert-icon" data-icon="download"></span>
+          <div>
+            <strong>راه‌اندازی موتور QEMU</strong>
+            <p id="gate-win-message">QEMU نصب نیست؛ دانلود خودکار آغاز شد…</p>
+          </div>
+        </div>
+        <div class="gate-progress hidden" id="gate-progress-wrap">
+          <div class="progress"><div class="progress-fill" id="gate-progress"></div></div>
+          <div class="progress-label ltr" id="gate-progress-label">0 / 0 MB</div>
+        </div>
+        <div class="gate-actions">
+          <button class="btn btn-primary" id="gate-run-installer">
+            <span data-icon="play"></span> اجرای نصاب دانلودشده
+          </button>
+          <button class="btn btn-ghost" id="gate-open-qemu-page-win">
+            <span data-icon="external"></span> صفحهٔ دانلود QEMU
+          </button>
+        </div>
+        <div class="gate-verify">
+          <label for="gate-path-win">یا مسیر نصب QEMU را دستی وارد کن</label>
+          <div class="input-row">
+            <input type="text" id="gate-path-win" class="input ltr" dir="ltr"
+                   placeholder="مثلاً C:\Program Files\qemu\bin" spellcheck="false" />
+            <button class="btn btn-ghost" id="gate-browse-win">انتخاب</button>
+          </div>
+          <button class="btn btn-primary btn-block" id="gate-verify-btn-win">
+            <span data-icon="check"></span> بررسی و ورود به برنامه
+          </button>
+          <div class="gate-error hidden" id="gate-error-win"></div>
+        </div>
+      </div>
+
+      <div class="gate-foot">پرشین وی ام — اولین برنامهٔ ماشین مجازی ایرانی</div>
+    </div>
+  </div>
+
+  <!-- ════════════════ پوستهٔ اصلی برنامه ════════════════ -->
+  <div id="shell" class="shell hidden">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="/icon.png" alt="لوگو" />
+        <div class="brand-text">
+          <h1>PersianVM</h1>
+          <span class="brand-version" id="ver-badge">v0.2.0</span>
+        </div>
+      </div>
+
+      <nav class="nav" id="nav">
+        <button class="nav-btn active" data-view="dashboard"><span data-icon="dashboard"></span> داشبورد</button>
+        <button class="nav-btn" data-view="vms"><span data-icon="monitor"></span> ماشین‌های مجازی</button>
+        <button class="nav-btn" data-view="disks"><span data-icon="disk"></span> درایوهای دیسک</button>
+        <button class="nav-btn" data-view="settings"><span data-icon="settings"></span> تنظیمات</button>
+        <button class="nav-btn" data-view="about"><span data-icon="info"></span> درباره و آپدیت</button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button class="icon-btn" id="theme-btn" title="تغییر تم روشن / تیره"></button>
+        <button class="icon-btn" id="data-dir-btn" title="پوشهٔ داده‌های برنامه"></button>
+        <span class="foot-fill"></span>
+        <a href="#" id="rubika-link" class="rubika" title="کانال روبیکا">روبیکا</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <h2 id="view-title">داشبورد</h2>
+        <span class="topbar-spacer"></span>
+        <div id="topbar-actions" class="topbar-actions"></div>
+      </header>
+
+      <div id="update-banner" class="update-banner hidden"></div>
+      <div id="view" class="view"></div>
+    </main>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toasts" class="toasts"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
