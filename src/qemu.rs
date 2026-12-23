@@ -271,11 +271,17 @@ pub fn run_qemu_img(configured_qemu: &str, args: &[String]) -> Result<QemuImgOut
 
 const SUPPORTED_FORMATS: &[&str] = &["qcow2", "raw", "vmdk", "vdi", "vpc", "vhdx"];
 
+/// Image types the built-in v86 engine (Android) can consume: raw disks,
+/// generic .img files and CD-ROM ISOs.
+#[cfg(target_os = "android")]
+const V86_IMAGE_FORMATS: &[&str] = &["raw", "img", "iso"];
+
 pub fn is_supported_format(format: &str) -> bool {
     SUPPORTED_FORMATS.contains(&format.to_ascii_lowercase().as_str())
 }
 
 /// Create a new virtual disk with qemu-img. Returns the created path.
+#[cfg(not(target_os = "android"))]
 pub fn create_disk(
     configured_qemu: &str,
     name: &str,
@@ -338,6 +344,61 @@ pub fn create_disk(
     Ok(target)
 }
 
+/// Android: the v86 engine reads raw images only and there is no qemu-img on
+/// the device, so a sparse raw file is created directly (set_len). Very cheap
+/// on flash storage: the file only grows with the data actually written.
+#[cfg(target_os = "android")]
+pub fn create_disk(
+    _configured_qemu: &str,
+    name: &str,
+    _format: &str,
+    size_gb: u32,
+    _preallocation: &str,
+) -> Result<PathBuf, String> {
+    // v86 guests are lightweight; the frontend offers megabyte sizes.
+    // size_gb is kept for signature compatibility and interpreted in GB.
+    create_disk_mb(_configured_qemu, name, size_gb.saturating_mul(1024))
+}
+
+/// Android variant that accepts the size in megabytes (what the v86 UI uses).
+#[allow(dead_code)] // the Android UI path calls this; desktop keeps it unused
+pub fn create_disk_mb(_configured_qemu: &str, name: &str, size_mb: u32) -> Result<PathBuf, String> {
+    const MAX_MB: u32 = 8 * 1024;
+    if size_mb == 0 || size_mb > MAX_MB {
+        return Err(format!("حجم دیسک باید بین ۱ و {MAX_MB} مگابایت باشد."));
+    }
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("نام فایل دیسک را وارد کنید.".to_owned());
+    }
+    let mut file_name = safe_disk_filename(name);
+    if !file_name.to_lowercase().ends_with(".raw") && !file_name.to_lowercase().ends_with(".img") {
+        file_name = format!("{file_name}.raw");
+    }
+
+    let dir = disks_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("ساخت پوشهٔ دیسک‌ها ناموفق بود: {e}"))?;
+    let mut target = dir.join(&file_name);
+    let mut counter = 1_u32;
+    while target.exists() {
+        let stem = target
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "disk".to_owned());
+        let ext = target
+            .extension()
+            .map(|e| e.to_string_lossy().to_string())
+            .unwrap_or_else(|| "raw".to_owned());
+        target = dir.join(format!("{stem}-{counter}.{ext}"));
+        counter += 1;
+    }
+
+    let file = File::create(&target).map_err(|e| format!("ساخت فایل دیسک ناموفق بود: {e}"))?;
+    file.set_len(size_mb as u64 * 1024 * 1024)
+        .map_err(|e| format!("تخصیص حجم دیسک ناموفق بود: {e}"))?;
+    Ok(target)
+}
+
 fn safe_disk_filename(value: &str) -> String {
     let cleaned: String = value
         .trim()
@@ -377,6 +438,7 @@ pub fn detect_disk_format(configured_qemu: &str, path: &str) -> Option<String> {
 }
 
 /// Read qemu-img info --output=json for one disk image.
+#[cfg(not(target_os = "android"))]
 pub fn disk_info_json(configured_qemu: &str, path: &str) -> Result<serde_json::Value, String> {
     let args = vec![
         "info".to_owned(),
@@ -391,7 +453,28 @@ pub fn disk_info_json(configured_qemu: &str, path: &str) -> Result<serde_json::V
         .map_err(|e| format!("پاسخ qemu-img معتبر نبود: {e}"))
 }
 
+/// Android: without qemu-img the "info" is simply the file size; every image
+/// managed on Android is raw by construction.
+#[cfg(target_os = "android")]
+pub fn disk_info_json(_configured_qemu: &str, path: &str) -> Result<serde_json::Value, String> {
+    let target = PathBuf::from(path);
+    let metadata = fs::metadata(&target).map_err(|e| format!("خواندن فایل دیسک ناموفق بود: {e}"))?;
+    let size = metadata.len();
+    let format = target
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_else(|| "raw".to_owned());
+    Ok(serde_json::json!({
+        "filename": target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        "format": if format == "img" { "raw" } else { format.as_str() },
+        "virtual-size": size,
+        "actual-size": size,
+        "cluster-size": 0,
+    }))
+}
+
 /// List every disk that exists in the managed disks folder.
+#[cfg(not(target_os = "android"))]
 pub fn list_managed_disks(configured_qemu: &str) -> Vec<serde_json::Value> {
     let mut result = Vec::new();
     let dir = disks_dir();
@@ -432,20 +515,80 @@ pub fn list_managed_disks(configured_qemu: &str) -> Vec<serde_json::Value> {
     result
 }
 
+/// Android listing: no qemu-img probing, just size reporting for the image
+/// types the v86 engine understands (raw / img / iso).
+#[cfg(target_os = "android")]
+pub fn list_managed_disks(_configured_qemu: &str) -> Vec<serde_json::Value> {
+    let mut result = Vec::new();
+    let dir = disks_dir();
+    let Ok(read) = fs::read_dir(&dir) else {
+        return result;
+    };
+    let mut entries: Vec<PathBuf> = read
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| path.is_file())
+        .collect();
+    entries.sort();
+    for path in entries {
+        let extension = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if !V86_IMAGE_FORMATS.contains(&extension.as_str()) {
+            continue;
+        }
+        let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let path_string = path.to_string_lossy().to_string();
+        result.push(serde_json::json!({
+            "path": path_string,
+            "name": path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+            "ok": true,
+            "info": {
+                "format": if extension == "img" { "raw" } else { extension.as_str() },
+                "virtual-size": size,
+                "actual-size": size,
+            },
+        }));
+    }
+    result
+}
+
 pub fn resize_disk(configured_qemu: &str, path: &str, add_gb: u32) -> Result<(), String> {
     if add_gb == 0 {
         return Err("میزان افزایش حجم باید بیشتر از صفر باشد.".to_owned());
     }
-    let args = vec![
-        "resize".to_owned(),
-        path.to_owned(),
-        format!("+{add_gb}G"),
-    ];
-    let output = run_qemu_img(configured_qemu, &args)?;
-    if !output.success {
-        return Err(format!("تغییر حجم دیسک ناموفق بود: {}", output.stderr));
+    #[cfg(target_os = "android")]
+    {
+        // v86 raw images grow by extending the sparse file.
+        let target = PathBuf::from(path);
+        let current = fs::metadata(&target)
+            .map(|m| m.len())
+            .map_err(|e| format!("خواندن فایل دیسک ناموفق بود: {e}"))?;
+        let added = add_gb as u64 * 1024 * 1024 * 1024;
+        if current + added > 8 * 1024 * 1024 * 1024 {
+            return Err("حجم نهایی دیسک در اندروید حداکثر ۸ گیگابایت می‌تواند باشد.".to_owned());
+        }
+        let file = File::options()
+            .append(true)
+            .open(&target)
+            .map_err(|e| format!("باز کردن فایل دیسک ناموفق بود: {e}"))?;
+        file.set_len(current + added)
+            .map_err(|e| format!("تغییر حجم دیسک ناموفق بود: {e}"))?;
+        return Ok(());
     }
-    Ok(())
+    #[cfg(not(target_os = "android"))]
+    {
+        let args = vec![
+            "resize".to_owned(),
+            path.to_owned(),
+            format!("+{add_gb}G"),
+        ];
+        let output = run_qemu_img(configured_qemu, &args)?;
+        if !output.success {
+            return Err(format!("تغییر حجم دیسک ناموفق بود: {}", output.stderr));
+        }
+        Ok(())
+    }
 }
 
 pub fn delete_disk_file(path: &str) -> Result<(), String> {
@@ -458,43 +601,51 @@ pub fn delete_disk_file(path: &str) -> Result<(), String> {
 
 /// Snapshots of a qcow2 disk (`qemu-img snapshot -l`).
 pub fn list_snapshots(configured_qemu: &str, disk_path: &str) -> Result<Vec<serde_json::Value>, String> {
-    let args = vec![
-        "snapshot".to_owned(),
-        "-l".to_owned(),
-        disk_path.to_owned(),
-    ];
-    let output = run_qemu_img(configured_qemu, &args)?;
-    if !output.success {
-        return Err(format!("خواندن اسنپ‌شات‌ها ناموفق بود: {}", output.stderr));
+    #[cfg(target_os = "android")]
+    {
+        let _ = (configured_qemu, disk_path);
+        return Err("اسنپ‌شات qcow2 در اندروید پشتیبانی نمی‌شود.".to_owned());
     }
-    let mut snapshots = Vec::new();
-    for line in output.stdout.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed.starts_with('#')
-            || trimmed.starts_with("Snapshot")
-            || trimmed.starts_with("ID")
-        {
-            continue;
+    #[cfg(not(target_os = "android"))]
+    {
+        let args = vec![
+            "snapshot".to_owned(),
+            "-l".to_owned(),
+            disk_path.to_owned(),
+        ];
+        let output = run_qemu_img(configured_qemu, &args)?;
+        if !output.success {
+            return Err(format!("خواندن اسنپ‌شات‌ها ناموفق بود: {}", output.stderr));
         }
-        let tokens: Vec<&str> = trimmed.split_whitespace().collect();
-        // ID TAG VM-SIZE(one or two tokens) DATE TIME VM-CLOCK
-        // qemu-img prints e.g. `1 snap1 0 B 2026-12-23 10:00:00 00:00:00.000`.
-        if tokens.len() >= 6 {
-            let clock = tokens[tokens.len() - 1];
-            let time = tokens[tokens.len() - 2];
-            let date = tokens[tokens.len() - 3];
-            let size = tokens[2..tokens.len() - 3].join(" ");
-            snapshots.push(serde_json::json!({
-                "id": tokens[0],
-                "tag": tokens[1],
-                "size": size,
-                "date": format!("{date} {time}"),
-                "clock": clock,
-            }));
+        let mut snapshots = Vec::new();
+        for line in output.stdout.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty()
+                || trimmed.starts_with('#')
+                || trimmed.starts_with("Snapshot")
+                || trimmed.starts_with("ID")
+            {
+                continue;
+            }
+            let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+            // ID TAG VM-SIZE(one or two tokens) DATE TIME VM-CLOCK
+            // qemu-img prints e.g. `1 snap1 0 B 2026-12-23 10:00:00 00:00:00.000`.
+            if tokens.len() >= 6 {
+                let clock = tokens[tokens.len() - 1];
+                let time = tokens[tokens.len() - 2];
+                let date = tokens[tokens.len() - 3];
+                let size = tokens[2..tokens.len() - 3].join(" ");
+                snapshots.push(serde_json::json!({
+                    "id": tokens[0],
+                    "tag": tokens[1],
+                    "size": size,
+                    "date": format!("{date} {time}"),
+                    "clock": clock,
+                }));
+            }
         }
+        Ok(snapshots)
     }
-    Ok(snapshots)
 }
 
 fn snapshot_action(configured_qemu: &str, disk_path: &str, flag: &str, tag: &str) -> Result<(), String> {
@@ -520,6 +671,14 @@ pub fn snapshot_create(configured_qemu: &str, disk_path: &str, tag: &str) -> Res
         return Err("نام اسنپ‌شات باید یک کلمه و بدون فاصله باشد.".to_owned());
     }
     snapshot_action(configured_qemu, disk_path, "-c", tag)
+}
+
+// ------------------------------------------------------- v86 state snapshots
+
+/// Folder where Android v86 machine states (RAM snapshots) are stored.
+/// (Defined on every target: the JSON API routes exist on all platforms.)
+pub fn v86_states_dir() -> PathBuf {
+    data_dir().join("v86-states")
 }
 
 pub fn snapshot_restore(configured_qemu: &str, disk_path: &str, tag: &str) -> Result<(), String> {

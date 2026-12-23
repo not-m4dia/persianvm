@@ -1,14 +1,10 @@
-// PersianVM 0.2.0 — the desktop shell.
+// PersianVM 0.2.x — the desktop shell (Windows / Linux / macOS).
 // The user interface is a WebView (WebView2 on Windows, WebKitGTK on Linux)
 // rendered from embedded HTML/CSS/JS files and talking to the Rust backend
-// through a local loopback HTTP API.
+// through a local loopback HTTP API. The Android APK renders the same UI in
+// the system WebView and boots the same server through src/android.rs.
 
-mod api;
-mod config;
-mod qemu;
-mod server;
-mod updater;
-mod vmrun;
+use persianvm::{api, server};
 
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};

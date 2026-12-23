@@ -42,7 +42,14 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub fn os_name() -> &'static str {
-    if cfg!(windows) {
+    // Test hook only (persianvm-test-server): lets a desktop host simulate the
+    // Android UI in a real browser. Production builds never set this.
+    if let Some(os) = OS_OVERRIDE.get() {
+        return os.as_str();
+    }
+    if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(windows) {
         "windows"
     } else if cfg!(target_os = "linux") {
         "linux"
@@ -50,6 +57,25 @@ pub fn os_name() -> &'static str {
         "macos"
     } else {
         "other"
+    }
+}
+
+static OS_OVERRIDE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Pin the reported OS (used by the headless test server). Call before
+/// new_state(). The string is leaked on purpose: it lives for the process.
+pub fn set_os_override(os: &str) {
+    let _ = OS_OVERRIDE.set(os.to_owned());
+}
+
+/// The virtualization engine of this build: desktop uses external QEMU,
+/// Android uses the built-in v86 x86 emulator (WebAssembly) rendered inside
+/// the system WebView.
+pub fn engine_name() -> &'static str {
+    if os_name() == "android" {
+        "v86"
+    } else {
+        "qemu"
     }
 }
 
@@ -103,6 +129,12 @@ pub fn new_state() -> Arc<AppState> {
 
 /// Re-scan for QEMU and open the gate when a working installation is found.
 pub fn refresh_gate(state: &AppState) {
+    if os_name() == "android" {
+        // The v86 engine is built into the app — no external QEMU to find,
+        // so the Android gate is always open.
+        lock(&state.gate).open = true;
+        return;
+    }
     let configured = lock(&state.data).qemu_path.clone();
     let Some(found) = qemu::find_qemu(&configured) else {
         return;
@@ -279,6 +311,7 @@ fn build_qemu_payload(state: &AppState) -> serde_json::Value {
         "version": gate.version.clone().unwrap_or_default(),
         "img_found": img_found,
         "os": os_name(),
+        "engine": engine_name(),
     })
 }
 
@@ -304,6 +337,7 @@ fn build_state_payload(state: &AppState) -> serde_json::Value {
         "ok": true,
         "locked": locked,
         "os": os_name(),
+        "engine": engine_name(),
         "version": config::APP_VERSION,
         "data_dir": config::data_dir().to_string_lossy(),
         "rubika_url": config::RUBIKA_CHANNEL_URL,
@@ -378,6 +412,11 @@ pub fn handle_command(
         }
 
         "download_qemu" => {
+            if os_name() == "android" {
+                return fail(
+                    "در نسخهٔ اندروید امکان نصب QEMU وجود ندارد؛ اجرای ماشین‌های مجازی با نسخهٔ ویندوز یا لینوکس انجام می‌شود.".to_owned(),
+                );
+            }
             if !cfg!(windows) {
                 return fail("دانلود خودکار فقط در نسخهٔ ویندوز فعال است. در لینوکس ابتدا QEMU را با مدیر بستهٔ سیستم نصب کن.".to_owned());
             }
@@ -455,7 +494,7 @@ pub fn handle_command(
             if vm.name.trim().is_empty() {
                 return fail("نام ماشین مجازی را وارد کن.".to_owned());
             }
-            if vm.memory_mb < 128 || vm.cpu_cores == 0 {
+            if vm.memory_mb < android_min_ram() || vm.cpu_cores == 0 {
                 return fail("مقادیر رم و پردازنده باید معتبر باشند.".to_owned());
             }
 
@@ -526,6 +565,11 @@ pub fn handle_command(
         }
 
         "start_vm" => {
+            if os_name() == "android" {
+                return fail(
+                    "در اندروید ماشین‌ها با موتور داخلی v86 اجرا می‌شوند؛ از دکمهٔ «اجرا با v86» یا صفحهٔ «اجرای ماشین» استفاده کن.".to_owned(),
+                );
+            }
             let Some(id) = get_u64(payload, "id") else {
                 return fail("شناسهٔ ماشین ارسال نشده است.".to_owned());
             };
@@ -630,6 +674,11 @@ pub fn handle_command(
         }
 
         "vm_snapshots" => {
+            if os_name() == "android" {
+                return fail(
+                    "اسنپ‌شات qcow2 در اندروید وجود ندارد؛ در صفحهٔ «اجرای ماشین» می‌توانی وضعیت کامل ماشین را ذخیره و بازگردانی کنی.".to_owned(),
+                );
+            }
             let Some(id) = get_u64(payload, "id") else {
                 return fail("شناسهٔ ماشین ارسال نشده است.".to_owned());
             };
@@ -651,6 +700,11 @@ pub fn handle_command(
         }
 
         "snapshot_create" | "snapshot_restore" | "snapshot_delete" => {
+            if os_name() == "android" {
+                return fail(
+                    "اسنپ‌شات qcow2 در اندروید وجود ندارد؛ وضعیت کامل ماشین را از صفحهٔ «اجرای ماشین» ذخیره کن.".to_owned(),
+                );
+            }
             let Some(id) = get_u64(payload, "id") else {
                 return fail("شناسهٔ ماشین ارسال نشده است.".to_owned());
             };
@@ -682,10 +736,24 @@ pub fn handle_command(
         "create_disk" => {
             let name = get_str(payload, "name").unwrap_or_default();
             let format = get_str(payload, "format").unwrap_or_else(|| "qcow2".to_owned());
-            let size_gb = get_u64(payload, "size_gb").unwrap_or(40) as u32;
             let preallocation = get_str(payload, "preallocation").unwrap_or_else(|| "off".to_owned());
             let configured = lock(&state.data).qemu_path.clone();
-            match qemu::create_disk(&configured, &name, &format, size_gb, &preallocation) {
+            let created = if os_name() == "android" {
+                // v86 images are raw sparse files sized in megabytes.
+                let size_mb = payload
+                    .get("size_mb")
+                    .and_then(|value| value.as_u64())
+                    .map(|value| value as u32)
+                    .unwrap_or_else(|| {
+                        let size_gb = get_u64(payload, "size_gb").unwrap_or(1) as u32;
+                        size_gb.saturating_mul(1024)
+                    });
+                qemu::create_disk_mb(&configured, &name, size_mb)
+            } else {
+                let size_gb = get_u64(payload, "size_gb").unwrap_or(40) as u32;
+                qemu::create_disk(&configured, &name, &format, size_gb, &preallocation)
+            };
+            match created {
                 Ok(path) => {
                     let disks = qemu::list_managed_disks(&configured);
                     ok(json!({"created": path.to_string_lossy(), "disks": disks}))
@@ -760,6 +828,100 @@ pub fn handle_command(
             Err(error) => fail(error),
         },
 
+        // ─── v86 engine helpers (Android) ───
+        "v86_images" => {
+            let configured = lock(&state.data).qemu_path.clone();
+            let disks = qemu::list_managed_disks(&configured);
+            let images: Vec<serde_json::Value> = disks
+                .iter()
+                .map(|disk| {
+                    let name = disk.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+                    let lower = name.to_ascii_lowercase();
+                    let kind = if lower.ends_with(".iso") { "iso" } else { "disk" };
+                    let size = disk
+                        .get("info")
+                        .and_then(|info| info.get("virtual-size"))
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    let path = disk.get("path").and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+                    json!({"name": name, "path": path, "size": size, "kind": kind})
+                })
+                .collect();
+            ok(json!({"images": images}))
+        }
+
+        "v86_state_list" => {
+            let dir = qemu::v86_states_dir();
+            let mut states = Vec::new();
+            if let Ok(read) = std::fs::read_dir(&dir) {
+                for entry in read.filter_map(|entry| entry.ok()) {
+                    let path = entry.path();
+                    if !path.is_file() {
+                        continue;
+                    }
+                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    if !name.ends_with(".v86state") {
+                        continue;
+                    }
+                    let metadata = entry.metadata().ok();
+                    let size = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
+                    let modified = metadata
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    states.push(json!({
+                        "name": name.trim_end_matches(".v86state"),
+                        "size": size,
+                        "modified": modified,
+                    }));
+                }
+            }
+            states.sort_by_key(|item| {
+                std::cmp::Reverse(item.get("modified").and_then(|v| v.as_u64()).unwrap_or(0))
+            });
+            ok(json!({"states": states}))
+        }
+
+        "v86_state_delete" => {
+            let Some(name) = get_str(payload, "name") else {
+                return fail("نام وضعیت ذخیره‌شده ارسال نشده است.".to_owned());
+            };
+            let Some(clean) = sanitize_image_name(&name) else {
+                return fail("نام وضعیت معتبر نیست.".to_owned());
+            };
+            let target = qemu::v86_states_dir().join(format!("{clean}.v86state"));
+            match std::fs::remove_file(&target) {
+                Ok(()) => ok(json!({"deleted": clean})),
+                Err(_) => fail("فایل وضعیت پیدا نشد.".to_owned()),
+            }
+        }
+
         _ => fail(format!("فرمان ناشناخته: {cmd}")),
+    }
+}
+
+/// v86 state files are validated on the server side too: only safe file names
+/// made of ASCII letters, digits, dot, dash and underscore are accepted.
+fn sanitize_image_name(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'))
+        .collect();
+    if cleaned.is_empty() || cleaned.starts_with('.') || cleaned.contains("..") {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
+/// Android guests run on the v86 emulator where 16 MB is already a working
+/// minimum; desktop guests still require the usual 128 MB floor.
+fn android_min_ram() -> u32 {
+    if os_name() == "android" {
+        16
+    } else {
+        128
     }
 }

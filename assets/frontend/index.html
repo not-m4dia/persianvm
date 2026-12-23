@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>PersianVM</title>
   <link rel="icon" href="/icon.png" />
   <link rel="stylesheet" href="/style.css" />
@@ -121,6 +121,7 @@ sudo apt install qemu-system-x86 qemu-utils</pre>
       <nav class="nav" id="nav">
         <button class="nav-btn active" data-view="dashboard"><span data-icon="dashboard"></span> داشبورد</button>
         <button class="nav-btn" data-view="vms"><span data-icon="monitor"></span> ماشین‌های مجازی</button>
+        <button class="nav-btn hidden" data-view="vmrun" id="nav-vmrun"><span data-icon="play"></span> اجرای ماشین (v86)</button>
         <button class="nav-btn" data-view="disks"><span data-icon="disk"></span> درایوهای دیسک</button>
         <button class="nav-btn" data-view="settings"><span data-icon="settings"></span> تنظیمات</button>
         <button class="nav-btn" data-view="about"><span data-icon="info"></span> درباره و آپدیت</button>
@@ -136,6 +137,9 @@ sudo apt install qemu-system-x86 qemu-utils</pre>
 
     <main class="main">
       <header class="topbar">
+        <button class="icon-btn nav-toggle" id="nav-toggle" aria-label="باز کردن منو" title="منو">
+          <span data-icon="menu"></span>
+        </button>
         <h2 id="view-title">داشبورد</h2>
         <span class="topbar-spacer"></span>
         <div id="topbar-actions" class="topbar-actions"></div>
@@ -144,11 +148,14 @@ sudo apt install qemu-system-x86 qemu-utils</pre>
       <div id="update-banner" class="update-banner hidden"></div>
       <div id="view" class="view"></div>
     </main>
+
+    <div id="nav-backdrop" class="nav-backdrop"></div>
   </div>
 
   <div id="modal-root"></div>
   <div id="toasts" class="toasts"></div>
 
+  <script src="/vm86.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

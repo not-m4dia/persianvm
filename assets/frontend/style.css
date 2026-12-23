@@ -686,3 +686,166 @@ table.data .row-actions { display: flex; gap: 5px; justify-content: flex-end; fl
   font-size: 11px;
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
+
+/* ─────────────────────────── v86 (اندروید) ─────────────────────────── */
+
+.v86-screen {
+  background: #05070a;
+  border: 1px solid var(--border-strong, #d0d7de);
+  border-radius: 12px;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+  max-height: 62vh;
+  padding: 8px;
+}
+
+.v86-screen > div {
+  color: #d6d6d6;
+  padding: 6px;
+  font-size: 13px;
+  direction: ltr;
+  text-align: left;
+  flex: 1;
+}
+
+.v86-screen canvas {
+  image-rendering: pixelated;
+  max-width: 100%;
+  height: auto;
+  outline: none;
+}
+
+.v86-serial {
+  background: #0b0f14;
+  color: #9fe6a0;
+  font-family: monospace;
+  font-size: 12px;
+  direction: ltr;
+  text-align: left;
+  max-height: 180px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  margin-top: 10px;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.v86-info-card {
+  border-inline-start: 3px solid #2f7d5c;
+}
+
+/* ─────────────────────────── موبایل (اندروید) ─────────────────────────── */
+
+/* input فایل نامرئی که انتخابگر بومی اندروید را باز می‌کند */
+.ghost-file-input {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* نوار پیشرفت شناور هنگام آپلود فایل‌های بزرگ */
+.upload-panel {
+  position: fixed;
+  bottom: 16px;
+  inset-inline-start: 16px;
+  z-index: 300;
+  width: min(420px, calc(100vw - 32px));
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.upload-title { font-size: 12.5px; color: var(--text); }
+
+/* دکمهٔ همبرگری منو — فقط در موبایل دیده می‌شود */
+.nav-toggle { display: none; }
+
+.nav-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 10, 16, 0.45);
+  z-index: 110;
+  display: none;
+}
+
+@media (max-width: 900px) {
+  body {
+    -webkit-tap-highlight-color: transparent;
+    font-size: 13px;
+  }
+
+  .shell {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  /* منوی کناری به کشوی بازشو تبدیل می‌شود (چیدمان RTL: از سمت راست) */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 272px;
+    max-width: 84vw;
+    z-index: 120;
+    border-inline-start: none;
+    border-inline-end: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+    padding-top: 18px;
+    transform: translateX(110%);
+    transition: transform 0.22s ease;
+    overflow-y: auto;
+  }
+  body.nav-open .sidebar { transform: none; }
+  body.nav-open .nav-backdrop { display: block; }
+
+  .nav-btn { padding: 12px 14px; font-size: 14px; }
+  .nav-toggle { display: inline-flex; }
+  .brand img { width: 38px; height: 38px; }
+
+  .topbar { padding: 10px 14px; gap: 10px; }
+  .topbar h2 { font-size: 15.5px; }
+  .view { padding: 14px 14px 44px; }
+
+  .card { padding: 14px 16px; border-radius: 12px; }
+  .form-grid { grid-template-columns: 1fr; }
+
+  /* اهداف لمسی بزرگ‌تر */
+  .btn { min-height: 42px; font-size: 13.5px; padding: 10px 16px; }
+  .btn-sm { min-height: 36px; padding: 7px 14px; }
+  .input, .select, .textarea { min-height: 42px; font-size: 14px; }
+  .input-row { flex-wrap: wrap; }
+  .input-row .btn { flex: 0 0 auto; }
+
+  .vm-row { flex-wrap: wrap; padding: 12px 14px; }
+  .vm-actions { width: 100%; justify-content: flex-start; }
+  .vm-actions .btn { flex: 1 1 auto; }
+
+  .modal-overlay { padding: 12px; }
+  .modal { max-height: calc(100dvh - 24px); border-radius: 14px; }
+  .modal-foot { flex-wrap: wrap; }
+  .modal-foot .btn { flex: 1 1 140px; }
+
+  .table-wrap { overflow-x: auto; }
+  table.data { min-width: 620px; }
+
+  .toasts { inset-inline: 12px; max-width: none; }
+  .update-banner { margin: 10px 14px 0; }
+
+  .gate { padding: 14px; }
+  .gate-card { padding: 20px 18px 16px; }
+
+  .v86-screen { min-height: 220px; max-height: 48vh; }
+}

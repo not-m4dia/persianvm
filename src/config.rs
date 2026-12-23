@@ -5,6 +5,17 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
+
+/// Platform-provided data directory (Android passes its files dir through
+/// JNI before any config access; desktop code never sets this).
+static DATA_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Pin the writable data directory. Must be called before the first
+/// load_data()/save_data()/data_dir() call to take effect.
+pub fn set_data_dir_override(path: PathBuf) {
+    let _ = DATA_DIR_OVERRIDE.set(path);
+}
 
 pub const APP_NAME: &str = "PersianVM";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -156,6 +167,9 @@ impl AppData {
 }
 
 pub fn data_dir() -> PathBuf {
+    if let Some(dir) = DATA_DIR_OVERRIDE.get() {
+        return dir.clone();
+    }
     dirs::data_dir()
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
         .join(APP_NAME)
